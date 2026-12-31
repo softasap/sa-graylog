@@ -1,7 +1,8 @@
 ---
 # Verify sa-graylog (docker): same shape as the default scenario but WITHOUT
 # systemd/service-dependent assertions — the role's service enable task is
-# skipped when docker_test is defined. GOLD exercises graylogctl in-container.
+# skipped when docker_test is defined. graylogctl is NOT asserted here:
+# graylog removed bin/graylogctl in 4.1, so it is absent from the pinned 7.2.x.
 # NOTE: full boot/API round-trip is deferred (external MongoDB + Data Node).
 - name: Verify sa-graylog installation (docker)
   hosts: all
@@ -38,7 +39,6 @@
       register: graylog_layout
       loop:
         - /etc/graylog/server/server.conf
-        - /usr/share/graylog-server/bin/graylogctl
 
     - name: Verify | Assert layout paths exist
       ansible.builtin.assert:
@@ -60,16 +60,3 @@
           - "'root_password_sha2 = ' ~ verify_graylog_admin_password_sha256 in (server_conf.content | b64decode)"
         fail_msg: "server.conf is missing the rendered password_secret / root_password_sha2 values"
         success_msg: "server.conf password_secret + root_password_sha2 rendered correctly"
-
-    - name: Verify | GOLD execute graylogctl status
-      ansible.builtin.command: /usr/share/graylog-server/bin/graylogctl status
-      register: graylogctl_status
-      changed_when: false
-      failed_when: false
-
-    - name: Verify | Assert graylogctl executes and reports server state
-      ansible.builtin.assert:
-        that:
-          - "'not running' in graylogctl_status.stdout"
-        fail_msg: "graylogctl did not execute correctly (stdout={{ graylogctl_status.stdout }}, stderr={{ graylogctl_status.stderr }})"
-        success_msg: "graylogctl executes and correctly reports 'not running' (datastore is external)"
