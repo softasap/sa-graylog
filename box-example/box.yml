@@ -1,28 +1,43 @@
 ---
-- hosts: www
+- name: Provision Graylog on a standalone box
+  hosts: www
+  gather_facts: false
 
   vars:
-    - root_dir: ..
-
+    root_dir: "{{ playbook_dir }}"
 
   pre_tasks:
-    - debug: msg="Pre tasks section"
+    - name: Display pre-task message
+      ansible.builtin.debug:
+        msg: "Pre tasks section"
+
+    - name: ANSIBLE PYTHON | install python3 fallback if needed
+      ansible.builtin.raw: test -e /usr/bin/python3 || (apt -qqy update && apt install -qy python3-minimal)
+      become: true
+      changed_when: false
+
+    - name: UNPRIVILEGED USERS | Get acl dependency (ansible unprivileged user operations magic)
+      ansible.builtin.apt:
+        pkg: acl
+      become: true
+
+    - name: Gather facts
+      ansible.builtin.setup:
 
   roles:
-     - {
-         role: "sa-mongo"
-       }
-     - {
-         role: "sa-nginx"
-       }
-     - {
-         role: "sa-graylog",
-         graylog_api_domain: "{{graylog_domain}}",
-         option_install_java: true,
-         option_install_elastic_search: true,
-         option_nginx_frontend: true
-       }
-
+    # MongoDB is still a REQUIRED Graylog datastore (metadata store).
+    - role: "sa-mongo"
+    # Reverse proxy for the web interface (:80 -> localhost:9000).
+    - role: "sa-nginx"
+    - role: "sa-graylog"
+      graylog_api_domain: "{{ graylog_domain }}"
+      option_nginx_frontend: true
+    # NOTE: Graylog 6/7 also require a message/index store — Graylog Data
+    # Node (graylog-datanode) or self-managed OpenSearch. No sa-* role
+    # covers it yet; install it on the box separately (README "Datastore").
+    # The legacy Elasticsearch 6.x OSS install is discontinued and removed.
 
   tasks:
-    - debug: msg="Tasks section"
+    - name: Display tasks message
+      ansible.builtin.debug:
+        msg: "Tasks section"

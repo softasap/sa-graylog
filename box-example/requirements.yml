@@ -1,0 +1,11 @@
+---
+roles:
+  - name: softasap.sa-graylog
+    src: https://github.com/softasap/sa-graylog.git
+    version: master
+  - name: softasap.sa-mongo
+    src: https://github.com/softasap/sa-mongo.git
+    version: master
+  - name: softasap.sa-nginx
+    src: https://github.com/softasap/sa-nginx.git
+    version: master

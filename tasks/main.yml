@@ -1,12 +1,13 @@
 ---
-# tasks file for sa-dev-phpstorm
-  - include: tasks_java.yml
-    when: option_install_java
+# tasks file for sa-graylog
 
-  - include: tasks_elastic_search.yml
-    when: option_install_elastic_search
+- name: Java | Install system JRE
+  ansible.builtin.include_tasks: tasks_java.yml
+  when: option_install_java | bool
 
-  - include: tasks_graylog.yml
+- name: Graylog | Install server
+  ansible.builtin.include_tasks: tasks_graylog.yml
 
-  - include: tasks_graylog_nginx.yml
-    when: option_nginx_frontend
+- name: Nginx | Configure frontend
+  ansible.builtin.include_tasks: tasks_graylog_nginx.yml
+  when: option_nginx_frontend | bool

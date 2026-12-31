@@ -1,8 +1,9 @@
 ---
 # handlers file for sa-graylog
 
-- name: restart graylog-server
-  service: name=graylog-server state=restarted
-  become: yes
+- name: Graylog | Restart graylog-server
+  ansible.builtin.service:
+    name: graylog-server
+    state: restarted
+  become: true
   when: docker_test is not defined
-

@@ -1,51 +1,79 @@
 ---
-- name: GrayLog | Check if my_package is installed
-  command: dpkg-query -W graylog-server
-  register: graylog_check_deb
-  become: yes
-  failed_when: graylog_check_deb.rc > 1
-  changed_when: graylog_check_deb.rc == 1
-  tags:
-    -graylog
+# Install graylog-server from the official graylog.org repository and patch
+# the two REQUIRED server.conf properties. The datastore (MongoDB + Data
+# Node/OpenSearch) is external to this role — see README "Datastore".
 
-
-- name: GrayLog | download package
-  get_url:
-    url="https://packages.graylog2.org/repo/packages/graylog-{{ graylog_version }}-repository_latest.deb"
-    dest="/tmp/graylog-{{ graylog_version }}-repository_latest.deb"
-  when: graylog_check_deb.rc == 1
-  tags:
-    -graylog
-
-- name: GrayLog | install apt sources from deb packages
-  shell: "dpkg -i /tmp/graylog-{{ graylog_version }}-repository_latest.deb"
+# --- Debian family (Ubuntu / Debian) ---
+- name: Graylog | Download apt repository signing key
+  ansible.builtin.get_url:
+    url: https://packages.graylog2.org/repo/debian/keyring.gpg
+    dest: /usr/share/keyrings/graylog-keyring.gpg
+    mode: "0644"
   become: true
-  when: graylog_check_deb.rc == 1
-  tags:
-    -graylog
+  when: ansible_os_family == 'Debian'
 
-- name: GrayLog | install graylog server
-  apt: pkg=graylog-server state=present update_cache=yes
-  become: yes
-  when: graylog_check_deb.rc == 1
-  tags:
-    -graylog
+- name: Graylog | Add apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/graylog-keyring.gpg] https://packages.graylog2.org/repo/debian/ stable {{ graylog_version }}"
+    state: present
+    update_cache: false
+  become: true
+  when: ansible_os_family == 'Debian'
 
-- name: GrayLog | patch configs
-  lineinfile: dest=/etc/graylog/server/server.conf regexp="{{ item.regexp }}" line="{{ item.line }}"
-  with_items: "{{ graylog_properties | default([]) }}"
+- name: Graylog | Install graylog-server package
+  ansible.builtin.apt:
+    name: graylog-server
+    state: present
+    # Unconditional refresh: the repo was just added above, so a
+    # cache_valid_time guard would skip the refresh (the converge pre_task
+    # already refreshed lists before this repo existed) and 404 the package.
+    # "changed" stays keyed to the package, so idempotence is unaffected.
+    update_cache: true
+  become: true
+  when: ansible_os_family == 'Debian'
+
+# --- RedHat family (RHEL / Rocky / Alma) ---
+- name: Graylog | Add yum repository
+  ansible.builtin.yum_repository:
+    name: graylog
+    description: Graylog repository
+    baseurl: "https://packages.graylog2.org/repo/el/stable/{{ graylog_version }}/$basearch/"
+    gpgcheck: true
+    gpgkey: https://packages.graylog2.org/repo/el/stable/GPG-KEY-graylog
+  become: true
+  when: ansible_os_family == 'RedHat'
+
+- name: Graylog | Install graylog-server package
+  ansible.builtin.dnf:
+    name: graylog-server
+    state: present
+  become: true
+  when: ansible_os_family == 'RedHat'
+
+# --- common ---
+- name: Graylog | Patch server.conf
+  ansible.builtin.lineinfile:
+    dest: /etc/graylog/server/server.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop: "{{ graylog_properties | default([]) }}"
   when: graylog_properties is defined
-  notify: restart graylog-server
-  become: yes
+  become: true
 
 - name: Graylog | Install additional non-bundled plugins
-  get_url: url="{{ item.url }}" dest="{{ graylog_plugin_path }}/{{ item.name }}"
-  with_items: "{{ graylog_plugins | default([]) }}"
-  become: yes
-
-- name: GrayLog | Start service
-  service: name=graylog-server state=restarted
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ graylog_plugin_path }}/{{ item.name }}"
+    mode: "0644"
+  loop: "{{ graylog_plugins | default([]) }}"
   become: true
-  when: (graylog_check_deb.rc == 1) and docker_test is not defined
-  tags:
-    -graylog
+
+# The role does NOT start the service: MongoDB + Data Node are external, and
+# the server fails to boot without them. It only registers the unit so a later
+# `systemctl start graylog-server` (after the datastore is up) works.
+- name: Graylog | Enable graylog-server service
+  ansible.builtin.service:
+    name: graylog-server
+    enabled: true
+  become: true
+  when: docker_test is not defined

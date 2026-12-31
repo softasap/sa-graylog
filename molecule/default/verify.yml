@@ -1,0 +1,99 @@
+---
+# Verify sa-graylog: the graylog-server package is installed at the pinned
+# 7.2 repo version, the two REQUIRED server.conf properties are rendered with
+# the control-side values, and — GOLD — the installed graylogctl control
+# script executes and reports server state.
+#
+# NOTE on functional scope: a full boot/API round-trip is intentionally NOT
+# asserted here — the role installs graylog-server only, and the server cannot
+# start without its EXTERNAL datastore (MongoDB + Data Node/OpenSearch), which
+# is out of this role's minimal scope (see README "Datastore"). The pinned
+# tool is therefore exercised via graylogctl (no `--version` subcommand
+# exists: the script only supports {start|stop|restart|status|run}).
+- name: Verify sa-graylog installation
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    # verify is a separate play — role defaults are NOT loaded here, so this
+    # repeats the pinned values from defaults/main.yml. Keep them in sync.
+    verify_graylog_version: "7.2"
+    verify_graylog_secret: Srq1IiuBwXrTwiw78dJBeLvWd4CbHYCOoO0NL4i74QWOImZqvbUzaD5PisTcP2aJ
+    verify_graylog_admin_password_sha256: daa35e4f1a0e43def76e13a948cbda05be2569901fa0c6d5d6342fb2bdc85028
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Collect installed package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert graylog-server package is installed
+      ansible.builtin.assert:
+        that:
+          - "'graylog-server' in ansible_facts.packages"
+        fail_msg: "graylog-server package is not installed"
+        success_msg: "graylog-server package is installed"
+
+    - name: Verify | Report installed graylog-server version
+      ansible.builtin.debug:
+        msg: "installed graylog-server {{ ansible_facts.packages['graylog-server'][0].version }} on {{ ansible_distribution }} {{ ansible_distribution_version }} ({{ ansible_os_family }})"
+
+    - name: Verify | Assert installed version matches the pinned repo
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['graylog-server'][0].version.startswith(verify_graylog_version + '.')
+        fail_msg: "installed {{ ansible_facts.packages['graylog-server'][0].version }} does not match pinned {{ verify_graylog_version }}.x"
+        success_msg: "installed graylog-server matches pinned {{ verify_graylog_version }}.x"
+
+    - name: Verify | Stat layout paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: graylog_layout
+      loop:
+        - /etc/graylog/server/server.conf
+        - /usr/share/graylog-server/bin/graylogctl
+        - /usr/share/graylog-server/graylog.jar
+
+    - name: Verify | Assert layout paths exist
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} is missing"
+        success_msg: "{{ item.item }} exists"
+      loop: "{{ graylog_layout.results }}"
+
+    - name: Verify | Assert graylogctl is executable
+      ansible.builtin.assert:
+        that:
+          - graylog_layout.results[1].stat.executable
+        fail_msg: "/usr/share/graylog-server/bin/graylogctl is not executable"
+        success_msg: "graylogctl is executable"
+
+    - name: Verify | Read rendered server.conf
+      ansible.builtin.slurp:
+        src: /etc/graylog/server/server.conf
+      register: server_conf
+
+    - name: Verify | Assert REQUIRED properties are rendered with control-side values
+      ansible.builtin.assert:
+        that:
+          - "'password_secret = ' ~ verify_graylog_secret in (server_conf.content | b64decode)"
+          - "'root_password_sha2 = ' ~ verify_graylog_admin_password_sha256 in (server_conf.content | b64decode)"
+        fail_msg: "server.conf is missing the rendered password_secret / root_password_sha2 values"
+        success_msg: "server.conf password_secret + root_password_sha2 rendered correctly"
+
+    # --- GOLD: execute the installed control script ---
+    - name: Verify | GOLD execute graylogctl status
+      ansible.builtin.command: /usr/share/graylog-server/bin/graylogctl status
+      register: graylogctl_status
+      changed_when: false
+      failed_when: false
+
+    - name: Verify | Assert graylogctl executes and reports server state
+      ansible.builtin.assert:
+        that:
+          - "'not running' in graylogctl_status.stdout"
+        fail_msg: "graylogctl did not execute correctly (stdout={{ graylogctl_status.stdout }}, stderr={{ graylogctl_status.stderr }})"
+        success_msg: "graylogctl executes and correctly reports 'not running' (datastore is external)"
