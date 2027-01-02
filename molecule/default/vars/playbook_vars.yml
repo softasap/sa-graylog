@@ -1,0 +1,4 @@
+---
+# molecule default vars for sa-graylog — intentionally light. The role's
+# behavior under test is the default (install graylog-server + patch config).
+# The datastore (MongoDB + Data Node) is external and not exercised here.

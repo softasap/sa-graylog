@@ -1,0 +1,62 @@
+---
+# Verify sa-graylog (docker): same shape as the default scenario but WITHOUT
+# systemd/service-dependent assertions — the role's service enable task is
+# skipped when docker_test is defined. graylogctl is NOT asserted here:
+# graylog removed bin/graylogctl in 4.1, so it is absent from the pinned 7.2.x.
+# NOTE: full boot/API round-trip is deferred (external MongoDB + Data Node).
+- name: Verify sa-graylog installation (docker)
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    # verify is a separate play — role defaults are NOT loaded here. Keep in
+    # sync with defaults/main.yml.
+    verify_graylog_version: "7.2"
+    verify_graylog_secret: Srq1IiuBwXrTwiw78dJBeLvWd4CbHYCOoO0NL4i74QWOImZqvbUzaD5PisTcP2aJ
+    verify_graylog_admin_password_sha256: daa35e4f1a0e43def76e13a948cbda05be2569901fa0c6d5d6342fb2bdc85028
+  tasks:
+    - name: Verify | Collect installed package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert graylog-server package is installed
+      ansible.builtin.assert:
+        that:
+          - "'graylog-server' in ansible_facts.packages"
+        fail_msg: "graylog-server package is not installed"
+        success_msg: "graylog-server package is installed"
+
+    - name: Verify | Assert installed version matches the pinned repo
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.packages['graylog-server'][0].version.startswith(verify_graylog_version + '.')
+        fail_msg: "installed {{ ansible_facts.packages['graylog-server'][0].version }} does not match pinned {{ verify_graylog_version }}.x"
+        success_msg: "installed graylog-server matches pinned {{ verify_graylog_version }}.x"
+
+    - name: Verify | Stat layout paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: graylog_layout
+      loop:
+        - /etc/graylog/server/server.conf
+
+    - name: Verify | Assert layout paths exist
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} is missing"
+        success_msg: "{{ item.item }} exists"
+      loop: "{{ graylog_layout.results }}"
+
+    - name: Verify | Read rendered server.conf
+      ansible.builtin.slurp:
+        src: /etc/graylog/server/server.conf
+      register: server_conf
+
+    - name: Verify | Assert REQUIRED properties are rendered with control-side values
+      ansible.builtin.assert:
+        that:
+          - "'password_secret = ' ~ verify_graylog_secret in (server_conf.content | b64decode)"
+          - "'root_password_sha2 = ' ~ verify_graylog_admin_password_sha256 in (server_conf.content | b64decode)"
+        fail_msg: "server.conf is missing the rendered password_secret / root_password_sha2 values"
+        success_msg: "server.conf password_secret + root_password_sha2 rendered correctly"

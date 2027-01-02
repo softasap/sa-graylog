@@ -1,39 +1,56 @@
 ---
 # defaults file for sa-graylog
+#
+# Graylog 7.x installs the server package from the official graylog.org
+# apt/rpm repository. The role's responsibility is intentionally minimal:
+# install graylog-server and write the two REQUIRED server.conf properties.
+# The backing datastore is EXTERNAL — see README "Datastore" section:
+#   * MongoDB (metadata store) — still required by Graylog 6/7.
+#   * Graylog Data Node (graylog-datanode) or self-managed OpenSearch
+#     (message/index store). Elasticsearch 6.x OSS is discontinued and no
+#     longer supported by Graylog >= 5.
+
+# Major.minor selects the upstream repository component and the
+# `graylog-<ver>-repository_latest.{deb,rpm}` package. Current stable is 7.2
+# (latest point release resolved from the repo at install time).
+graylog_version: "7.2"
 
 graylog_api_domain: SET
 graylog_plugin_path: /usr/share/graylog-server/plugin
 
-graylog_version: "3.1"
-
-# Important! We recommend to call the cluster graylog-production or graylog, but not elasticsearch to prevent accidental cluster name collisions.
-
-graylog_elasticsearch_cluster_name: elasticsearch
-
+# password_secret must be >= 64 chars and identical across server + data
+# nodes. The value below is the legacy default and MUST be overridden in
+# production (generate with `pwgen -N 1 -s 96`).
 graylog_secret: Srq1IiuBwXrTwiw78dJBeLvWd4CbHYCOoO0NL4i74QWOImZqvbUzaD5PisTcP2aJ
-graylog_admin_password_sha256: daa35e4f1a0e43def76e13a948cbda05be2569901fa0c6d5d6342fb2bdc85028 #admin!
+# SHA-256 of the initial admin password (this default is "admin!").
+graylog_admin_password_sha256: daa35e4f1a0e43def76e13a948cbda05be2569901fa0c6d5d6342fb2bdc85028
 
+# server.conf properties patched by the role. These two are REQUIRED for
+# the server to start; everything else ships with working defaults (the
+# datastore connection is configured externally — see README).
 graylog_properties:
-  - {regexp: "^#?password_secret =.*", line: "password_secret ={{graylog_secret}}"}
-  - {regexp: "^#?root_password_sha2 =.*", line: "root_password_sha2 ={{graylog_admin_password_sha256}}"}
-  - {regexp: "^#?elasticsearch_cluster_name =.*", line: "elasticsearch_cluster_name ={{graylog_elasticsearch_cluster_name}}"}
+  - regexp: '^#?\s*password_secret\s*[:=].*'
+    line: 'password_secret = {{ graylog_secret }}'
+  - regexp: '^#?\s*root_password_sha2\s*[:=].*'
+    line: 'root_password_sha2 = {{ graylog_admin_password_sha256 }}'
 
-
-
-
+# Optional nginx-frontend tweaks (only applied when option_nginx_frontend).
+# Legacy `web_endpoint_uri` was renamed to `http_external_uri` in Graylog 4+.
 graylog_nginx_properties:
-  - {regexp: "^#?web_endpoint_uri =.*", line: "web_endpoint_uri =http://{{graylog_api_domain}}/api/"}
+  - regexp: '^#?\s*http_external_uri\s*[:=].*'
+    line: 'http_external_uri = http://{{ graylog_api_domain }}/'
 
-graylog_plugins:
-  - {
-     name: "graylog-plugin-mongodb-profiler-2.0.1.jar",
-     url: "https://github.com/Graylog2/graylog-plugin-mongodb-profiler/releases/download/2.0.1/graylog-plugin-mongodb-profiler-2.0.1.jar"
-    }
+# Extra non-bundled plugins (name + download url). The legacy
+# mongodb-profiler plugin was Graylog 2.x-era and is removed; empty by default.
+graylog_plugins: []
 
+# Install a system JRE. Graylog 6/7 packages bundle their own JVM, so a
+# system JRE is only needed if you run other Java tooling on the host.
 option_install_java: false
-option_install_elastic_search: false
+
+# Front the web interface with nginx (writes /etc/nginx/sites-available/graylog.conf).
 option_nginx_frontend: false
 
-java_version: 8
-
-elasticsearch_plugins: []
+# System JRE package installed when option_install_java is true. Graylog 6/7
+# require Java 21 (legacy default was Java 8 — bumped).
+graylog_java_package: "{{ 'java-21-openjdk-headless' if ansible_os_family == 'RedHat' else 'openjdk-21-jre-headless' }}"
