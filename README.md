@@ -110,3 +110,9 @@ Requirements
   Graylog ships official DEB/RPM packages only — Alpine (musl) is
   unsupported. `uuid-runtime` is pulled in automatically by the package.
 * Ansible >= 2.18.
+
+## Migration notes
+
+### From 2.2.0
+
+- `option_install_elastic_search` — removed. Graylog 5+ dropped self-managed Elasticsearch 6.x; deploy a Graylog Data Node or OpenSearch instead.
